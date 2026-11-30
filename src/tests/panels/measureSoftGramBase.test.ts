@@ -417,6 +417,52 @@ suite('MeasureSoftGramBase', () => {
         assert.deepStrictEqual(vscode.commands._executed[0], { command: 'workbench.action.openSettings', args: ['msgram'] });
     });
 
+    test('register_repo executa o comando msgram.registerRepo', async () => {
+        const vscode = require('vscode');
+        vscode.commands._executed.length = 0;
+        const base = new TestableBase(makeExtensionContext());
+
+        assert.strictEqual(await base.handleMessage({ command: 'register_repo' }), true);
+
+        assert.deepStrictEqual(vscode.commands._executed[0], { command: 'msgram.registerRepo', args: [] });
+    });
+
+    test('handleCommonMessage sem webview não trata a mensagem', async () => {
+        const base = new TestableBase(makeExtensionContext());
+        (base as any).webviewInstance = undefined;
+
+        assert.strictEqual(await base.handleCommonMessage({ command: 'request_score' }), false);
+    });
+
+    test('select_org com organização desconhecida não recarrega', async () => {
+        let calls = 0;
+        const fetchRepos = async () => { calls++; return { orgPk: 1, orgName: 'o', organizations: [{ id: 1, name: 'o' }], productPk: 2, productName: 'P', repos: [{ id: 1, name: 'r' }] }; };
+        const base = new TestableBase(makeExtensionContext({ token: 'tok', productName: 'P' }), fetchRepos as any);
+        await base.handleMessage({ command: 'request_score' });
+
+        assert.strictEqual(await base.handleMessage({ command: 'select_org', orgPk: 99 }), true);
+
+        assert.strictEqual(calls, 1);
+    });
+
+    test('select_repo sem contexto carregado não muda a seleção', async () => {
+        const base = new TestableBase(makeExtensionContext());
+
+        assert.strictEqual(await base.handleCommonMessage({ command: 'select_repo', repoPk: 2 }), true);
+
+        assert.strictEqual(base.getSelectedRepo(), null);
+    });
+
+    test('clear_secret sem token não tenta carregar repositórios', async () => {
+        let calls = 0;
+        const fetchRepos = async () => { calls++; return { orgPk: 1, orgName: 'o', organizations: [], productPk: 2, productName: 'P', repos: [] }; };
+        const base = new TestableBase(makeExtensionContext({ productName: 'P' }), fetchRepos as any);
+
+        assert.strictEqual(await base.handleMessage({ command: 'clear_secret', key: 'msgram.token' }), true);
+
+        assert.strictEqual(calls, 0);
+    });
+
     test('save_settings com token emite settings_saved e carrega dados', async () => {
         const base = new TestableBase(makeExtensionContext());
         base.webviewInstance.posted.length = 0;
@@ -563,11 +609,11 @@ suite('MeasureSoftGramBase', () => {
         assert.ok(/https/i.test(err?.message ?? ''), err?.message);
     });
 
-    test('host fora de grafanaAllowedHosts é recusado com "não permitido"', async () => {
+    test('host fora de grafanaAllowedHosts é recusado com "not allowed"', async () => {
         const posted = await loadWithGrafanaUrl('https://outro.example/d/x', ['grafana.example']);
         assert.ok(!posted.some((m: any) => m.command === 'grafana_dashboard_loaded'));
         const err = posted.find((m: any) => m.command === 'grafana_error');
-        assert.ok(/não permitido/i.test(err?.message ?? ''), err?.message);
+        assert.ok(/not allowed/i.test(err?.message ?? ''), err?.message);
         assert.ok((err?.message ?? '').includes('outro.example'));
     });
 
@@ -801,5 +847,69 @@ suite('MeasureSoftGramBase', () => {
         const nc = base.webviewInstance.posted.find((m: any) => m.command === 'not_configured');
         assert.deepStrictEqual(nc?.missing, ['productName']);
         assert.strictEqual(base.loadState, 'not_configured');
+    });
+
+    test('request_score envia l10n_bundle quando vscode.l10n.uri está definido', async () => {
+        const vscode = require('vscode');
+        const path = require('path');
+        const originalUri = vscode.l10n.uri;
+        vscode.l10n.uri = { fsPath: path.resolve(process.cwd(), 'l10n/bundle.l10n.pt-br.json') };
+        try {
+            const base = new TestableBase(makeExtensionContext());
+            await base.handleMessage({ command: 'request_score' });
+            const bundleMsg = base.webviewInstance.posted.find((m: any) => m.command === 'l10n_bundle');
+            assert.ok(bundleMsg, 'deve emitir l10n_bundle');
+            assert.strictEqual(bundleMsg.contents.Panel, 'Painel');
+        } finally {
+            vscode.l10n.uri = originalUri;
+        }
+    });
+
+    test('o HTML do webview já traz o bundle de tradução, com < escapado', () => {
+        const vscode = require('vscode');
+        const fs = require('fs');
+        const os = require('os');
+        const path = require('path');
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'l10n-')), 'bundle.json');
+        fs.writeFileSync(file, JSON.stringify({ Panel: 'Painel', Tag: '</script><b>' }));
+        const originalUri = vscode.l10n.uri;
+        vscode.l10n.uri = { fsPath: file };
+        try {
+            const html = new TestableBase(makeExtensionContext()).getWebviewContent();
+            const match = /<script type="application\/json" id="l10n-bundle">(.*?)<\/script>/.exec(html);
+            assert.ok(match, html);
+            assert.ok(!match[1].includes('<'));
+            assert.deepStrictEqual(JSON.parse(match[1]), { Panel: 'Painel', Tag: '</script><b>' });
+        } finally {
+            vscode.l10n.uri = originalUri;
+        }
+    });
+
+    test('sem bundle de tradução o HTML não traz o script do bundle', () => {
+        const vscode = require('vscode');
+        const originalUri = vscode.l10n.uri;
+        vscode.l10n.uri = undefined;
+        try {
+            assert.ok(!new TestableBase(makeExtensionContext()).getWebviewContent().includes('l10n-bundle'));
+        } finally {
+            vscode.l10n.uri = originalUri;
+        }
+    });
+
+    test('bundle de tradução inválido é registrado no log e o webview segue em inglês', async () => {
+        const vscode = require('vscode');
+        const path = require('path');
+        const originalUri = vscode.l10n.uri;
+        vscode.l10n.uri = { fsPath: path.resolve(process.cwd(), 'package.json.nao-existe') };
+        try {
+            const base = new TestableBase(makeExtensionContext());
+            const logs: string[] = [];
+            (base as any).logger = () => (msg: string) => logs.push(msg);
+            await base.handleMessage({ command: 'request_score' });
+            assert.ok(!base.webviewInstance.posted.some((m: any) => m.command === 'l10n_bundle'));
+            assert.ok(logs.some((l) => l.includes('Não foi possível ler as traduções')), logs.join('\n'));
+        } finally {
+            vscode.l10n.uri = originalUri;
+        }
     });
 });

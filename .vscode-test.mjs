@@ -10,11 +10,15 @@ import path from 'node:path';
 // limite de 103 caracteres do socket IPC no macOS e o VS Code não sobe.
 const userDataDir = path.join(os.tmpdir(), 'msgram-vscode-test');
 
-export default defineConfig({
+const run = (label, locale, installExtensions = []) => ({
+	label,
+	installExtensions,
 	files: 'out/tests/integration/**/*.test.js',
-	launchArgs: ['--user-data-dir', userDataDir, '--disable-extensions'],
+	launchArgs: ['--user-data-dir', `${userDataDir}-${label}`, ...(installExtensions.length ? [] : ['--disable-extensions']), '--locale', locale],
 	mocha: {
 		ui: 'tdd',
 		timeout: 20000,
 	},
 });
+
+export default defineConfig([run('en', 'en'), run('pt-br', 'pt-br', ['MS-CEINTL.vscode-language-pack-pt-BR'])]);
