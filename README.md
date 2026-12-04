@@ -45,7 +45,15 @@ A aba **Action** edita e salva o `msgram.yml`. A execução oficial continua sen
 
 ## Instalação
 
-1. Instale a extensão pelo [Marketplace](https://marketplace.visualstudio.com/items?itemName=MeasureSoftGram.measuresoftgram).
+> **Manual de instalação e estado atual (2026.2):** consulte o [Manual de instalação e uso do MeasureSoftGram](https://fga-eps-mds.github.io/2026.2-MeasureSoftGram-DOC/docs/produto/manual-instalacao/) para detalhes sobre a descontinuação no VS Code Marketplace e o empacotamento local via `.vsix`.
+
+1. Empacote e instale a extensão localmente via `.vsix` (a distribuição pelo VS Code Marketplace foi descontinuada em 2026.2):
+   ```bash
+   npm ci && (cd webview-ui && npm ci)
+   npm run build:webview && npm run compile
+   npm run package
+   code --install-extension measuresoftgram-*.vsix
+   ```
 2. Crie sua conta no [MeasureSoftGram](https://msgram.lappis.rocks/) e gere um **token de API** no seu perfil. Cadastre (ou peça acesso a) o **produto** que você quer acompanhar.
 3. Clique no ícone **MeasureSoftGram** na Activity Bar, ou use `Ctrl+Shift+P` → `MeasureSoftGram: Abrir MeasureSoftGram (Panel)`.
 4. Na aba **Config**, informe:
