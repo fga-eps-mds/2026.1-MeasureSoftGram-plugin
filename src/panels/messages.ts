@@ -1,8 +1,8 @@
 /**
  * Contrato de mensagens entre a extensão e a interface (webview).
  *
- * Espelhado em `webview-ui/src/types/index.ts`. Qualquer mudança aqui
- * precisa ser refletida lá e em `specs/.../contracts/webview-messages.md`.
+ * Fonte única: a webview reexporta estes tipos em `webview-ui/src/types/index.ts`.
+ * Qualquer mudança aqui precisa ser refletida em `specs/.../contracts/webview-messages.md`.
  */
 
 // ── Dados compartilhados ───────────────────────────────────────────────────
@@ -106,6 +106,7 @@ export type PanelMessage =
 // ── Extensão → Interface ───────────────────────────────────────────────────
 
 export type ExtensionMessage =
+    | { command: 'l10n_bundle'; contents: Record<string, string> }
     | { command: 'not_configured'; missing: MissingSetting[]; unregisteredRepo?: string }
     | { command: 'settings_loaded'; data: SettingsForUi }
     | { command: 'settings_saved' }

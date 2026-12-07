@@ -2,7 +2,7 @@ name: Rodar Testes
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, weblate/translations]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -10,10 +10,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout do código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -39,6 +38,14 @@ jobs:
       - name: Lint da interface
         run: npm run lint:webview
 
+      - name: Conferir o bundle de tradução
+        run: |
+          npm run l10n:export
+          git diff --exit-code -- l10n/bundle.l10n.json || {
+            echo "::error file=l10n/bundle.l10n.json::Bundle de tradução desatualizado. Rode npm run l10n:export e versione o l10n/bundle.l10n.json."
+            exit 1
+          }
+
       - name: Compilar extensão
         run: npm run compile
 
@@ -46,49 +53,46 @@ jobs:
         run: npm run build:webview
 
       - name: Testes da extensão com cobertura
-        run: npm run test:coverage
+        run: |
+          npm run test:coverage
+          npm run test:unit -- --reporter json --reporter-option output=mocha-result.json
 
       - name: Testes da interface com cobertura
-        run: npm run test:coverage
+        run: npm run test:coverage -- --reporter=default --reporter=json --outputFile=vitest-result.json
         working-directory: webview-ui
+
+      - name: Gerar relatório de testes para o SonarCloud
+        run: node scripts/generate-sonar-report.mjs
 
       - name: Teste de integração em VS Code real
         run: xvfb-run -a npm run test:integration
 
-      - name: Gerar metadados do PR / Execução
-        run: |
-          mkdir -p pr_metadata
-          cat << 'EOF' > pr_metadata/metadata.json
-          {
-            "event_name": "${{ github.event_name }}",
-            "pr_number": "${{ github.event.pull_request.number }}",
-            "head_ref": "${{ github.event.pull_request.head.ref || github.ref_name }}",
-            "head_repo": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "head_sha": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "base_ref": "${{ github.event.pull_request.base.ref || github.ref_name }}"
-          }
-          EOF
+      - name: Validar empacotamento da extensão (.vsix)
+        run: npx --yes @vscode/vsce package --no-git-tag-version
 
-      - name: Upload de artefatos de cobertura e metadados
-        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
-        with:
-          name: test-coverage-artifacts
-          path: |
-            coverage/lcov.info
-            webview-ui/coverage/lcov.info
-            pr_metadata/metadata.json
-          retention-days: 1
-
-      - name: Scanner do SonarCloud (Fallback para contexto com secrets)
-        if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4 # v8.2.2
+      - name: SonarCloud Scanner
+        # O SonarCloud só deve ser executado se:
+        # 1. Não for disparado pelo Dependabot (que não possui acesso aos secrets de Actions)
+        # 2. O evento for push (merge) OU um PR interno do próprio repositório (não fork externo)
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+           github.event.pull_request.head.repo.full_name == github.repository)
+        # 'sonar.qualitygate.wait=true' pausa a execução do step e consulta a API do SonarCloud
+        # até a conclusão da análise. Se o Quality Gate for reprovado (cobertura insuficiente, bugs,
+        # code smells), o scanner encerra com código de erro diferente de zero e quebra o CI na hora.
+        uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
             -Dsonar.projectKey=${{ github.repository_owner }}_${{ github.event.repository.name }}
+            -Dsonar.qualitygate.wait=true
 
-      - name: Notificação de SonarCloud desacoplado
-        if: env.SONAR_TOKEN == ''
-        run: echo "::notice::SONAR_TOKEN não disponível neste contexto (PR de fork). Testes concluídos com sucesso e artefatos salvos para a esteira do SonarCloud."
+      - name: Aviso de SonarCloud ignorado (Pull Request externo ou Dependabot)
+        if: >-
+          github.actor == 'dependabot[bot]' ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name != github.repository)
+        run: echo "::notice::Execução em fork externo ou ator Dependabot sem acesso aos secrets. Análise do SonarCloud ignorada com segurança."

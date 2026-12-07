@@ -6,8 +6,6 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--v3-orange.svg)](https://www.gnu.org/licenses/agpl-3.0)
 &nbsp;
-[![VS Code Marketplace](https://img.shields.io/badge/VS%20Code-Marketplace-blue.svg)](https://marketplace.visualstudio.com/items?itemName=MeasureSoftGram.measuresoftgram)
-&nbsp;
 [![Site Oficial](https://img.shields.io/badge/Site-MeasureSoftGram-green.svg)](https://msgram.lappis.rocks/)
 
 [Instalar Extensão](#instalação) · [Site Oficial](https://fga-eps-mds.github.io/MeasureSoftGram-Docs/) · [Reportar Bug](https://github.com/fga-eps-mds/MeasureSoftGram-Plugin/issues) · [Documentação](https://github.com/fga-eps-mds/MeasureSoftGram-Plugin)
@@ -27,7 +25,7 @@ O painel exibe o indicador multidimensional da qualidade de software **TSQMI**, 
 
 - **Indicador Multidimensional da Qualidade Geral/Total do Software (TSQMI)** - um único número de 0 a 1 que resume a saúde do projeto, calculado por um metamodelo algébrico original (produto de Hadamard + norma de Frobenius).
 - **Características de qualidade** - Confiabilidade, Manutenibilidade e Adequação Funcional, cada uma com valor atual e a meta definida pela equipe no serviço.
-- **Dashboards Grafana embutidos** - quatro painéis analíticos carregados diretamente dentro do VS Code, sem abrir o browser.
+- **Dashboards Grafana (legado)** - a aba **Grafana** permanece no código da extensão, mas o Grafana foi retirado da plataforma MeasureSoftGram em 2026.2 (US07.01) em favor dos dashboards nativos no Front Web; essa aba não funciona contra instâncias 2026.2.
 - **Visibilidade de log** - todas as chamadas à API ficam no canal "MeasureSoftGram API" do painel Output do VS Code, e a saída da execução local aparece na aba **Saída** do painel.
 - **MeasureSoftGram Action** - gera o `.github/workflows/msgram.yml` do seu projeto a partir das Settings e, se você tiver Docker, executa a Action localmente para testar.
 
@@ -45,7 +43,15 @@ A aba **Action** edita e salva o `msgram.yml`. A execução oficial continua sen
 
 ## Instalação
 
-1. Instale a extensão pelo [Marketplace](https://marketplace.visualstudio.com/items?itemName=MeasureSoftGram.measuresoftgram).
+> **Manual de instalação e estado atual (2026.2):** consulte o [Manual de instalação e uso do MeasureSoftGram](https://fga-eps-mds.github.io/2026.2-MeasureSoftGram-DOC/docs/produto/manual-instalacao/) para detalhes sobre a descontinuação no VS Code Marketplace e o empacotamento local via `.vsix`.
+
+1. Empacote e instale a extensão localmente via `.vsix` (a distribuição pelo VS Code Marketplace foi descontinuada em 2026.2):
+   ```bash
+   npm ci && (cd webview-ui && npm ci)
+   npm run build:webview && npm run compile
+   npm run package
+   code --install-extension measuresoftgram-*.vsix
+   ```
 2. Crie sua conta no [MeasureSoftGram](https://msgram.lappis.rocks/) e gere um **token de API** no seu perfil. Cadastre (ou peça acesso a) o **produto** que você quer acompanhar.
 3. Clique no ícone **MeasureSoftGram** na Activity Bar, ou use `Ctrl+Shift+P` → `MeasureSoftGram: Abrir MeasureSoftGram (Panel)`.
 4. Na aba **Config**, informe:
@@ -58,9 +64,11 @@ A aba **Action** edita e salva o `msgram.yml`. A execução oficial continua sen
 
 ---
 
-## Dashboards Grafana integrados
+## Dashboards Grafana (legado — retirado da plataforma em 2026.2)
 
-A aba **Grafana** carrega os dashboards diretamente no VS Code, já filtrados pelo produto e repositório selecionados. São quatro painéis cobrindo aspectos complementares da qualidade.
+> **Aviso:** o Grafana e o endpoint `/api/v1/grafana/` foram removidos do MeasureSoftGram-Service em 2026.2 (US07.01) e substituídos pelos dashboards nativos no Front Web. A aba **Grafana** permanece no código da extensão apenas por legado (evolução funcional fora do escopo do MVP 2026.2) e não carrega painéis contra instâncias atuais do Service.
+
+A aba **Grafana** carregava os dashboards diretamente no VS Code, filtrados pelo produto e repositório selecionados:
 
 ### Lista de dashboards
 
@@ -123,7 +131,10 @@ npm run test:unit                     # extensão, com o 'vscode' simulado
 npm run test:integration              # abre um VS Code real e ativa a extensão
 npm run build:webview && npm run compile
 npm run package                       # gera measuresoftgram-<versão>.vsix
+npm run l10n:export                   # atualiza o l10n/bundle.l10n.json com os textos do código
 ```
+
+O `test.yml` falha se o `l10n/bundle.l10n.json` versionado estiver desatualizado. A cada push no `develop`, o workflow `i18n.yml` roda o `npm run l10n:export` e abre (ou atualiza) o PR `i18n/template` com os textos novos; as traduções são feitas no Weblate da Platform e voltam pelo PR `weblate/translations`.
 
 O `.vsix` sai com a interface compilada e sem relatórios de cobertura. A publicação é automática, pelo workflow **Release & Marketplace** com o [Release Please](https://github.com/googleapis/release-please):
 
